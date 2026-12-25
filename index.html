@@ -88,9 +88,10 @@ async function approve(request, item) {
   }}], {total: {label: "Not more than", amount: {currency, value}}});
   const answer = await ask.show();
   await answer.complete("success");
-  const signed = answer.details.response;
+  const signed = answer.details.response, bound = answer.details.getClientExtensionResults().payment?.browserBoundSignature;
   finish("Подписано. Отправьте этот код Claude.", JSON.stringify({
-    ...(request.id ? {} : saved()), client: toText(signed.clientDataJSON), device: toText(signed.authenticatorData), signature: toText(signed.signature)}));
+    ...(request.id ? {} : saved()), client: toText(signed.clientDataJSON), device: toText(signed.authenticatorData), signature: toText(signed.signature),
+    bound: bound ? toText(bound.signature) : ""}));
 }
 
 function open() {
