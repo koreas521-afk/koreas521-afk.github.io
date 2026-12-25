@@ -81,9 +81,9 @@ async function approve(request, item) {
     credentialIds: [toBytes(request.id || saved().id)],
     challenge: await crypto.subtle.digest("SHA-256", new TextEncoder().encode(request.text)),
     rpId: site,
-    payeeName: item["Provider"] + ", task " + item["Task"],
+    payeeName: item["Provider"] + ", " + item["Task"] + ", " + item["Team"],
     payeeOrigin: location.origin,
-    instrument: {displayName: item["Model"] + ", team " + item["Team"] + ", until " + item["Valid until"], icon: ICON, iconMustBeShown: false},
+    instrument: {displayName: item["Model"] + ", to " + item["Valid until"].slice(0, 10), icon: ICON, iconMustBeShown: false},
     timeout: 300000,
   }}], {total: {label: "Not more than", amount: {currency, value}}});
   const answer = await ask.show();
@@ -131,7 +131,7 @@ function open() {
   } else ready(request, item);
 }
 function ready(request, item) {
-  $("hint").textContent = "Откроется окно Chrome «Подтвердить личность». Сверьте в нём сумму и получателя с тем, что написал Claude, и только потом подтверждайте.";
+  $("hint").textContent = "Откроется окно Chrome «Подтвердить личность». Сверьте в нём сумму, задачу, модель и дату с тем, что написал Claude, и только потом подтверждайте.";
   start("Подтвердить отпечатком", () => approve(request, item));
 }
 open();
