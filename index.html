@@ -36,6 +36,8 @@ const toBytes = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/"
 const ICON = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const NAMES = {"Team": "Команда", "Task": "Задача", "Provider": "Поставщик", "Model": "Модель", "Not more than": "Не больше", "Valid until": "Действует до"};
 const site = location.hostname;
+// The open half of the key, remembered in this browser only for convenience: the core has its own pinned copy.
+const saved = () => JSON.parse(localStorage.getItem("key") || "null");
 
 function finish(message, code) {
   $("hint").textContent = message;
@@ -70,14 +72,13 @@ async function register() {
     authenticatorSelection: {userVerification: "required", residentKey: "required", authenticatorAttachment: "platform"},
     extensions: {payment: {isPayment: true}},
   }});
-  finish("Ключ создан. Отправьте этот код Claude: в нём только открытая часть ключа, секрета в нём нет.",
-    JSON.stringify({id: toText(made.rawId), key: toText(made.response.getPublicKey())}));
+  localStorage.setItem("key", JSON.stringify({id: toText(made.rawId), key: toText(made.response.getPublicKey())}));
 }
 
 async function approve(request, item) {
   const [value, currency] = item["Not more than"].split(" ");
   const ask = new PaymentRequest([{supportedMethods: "secure-payment-confirmation", data: {
-    credentialIds: [toBytes(request.id)],
+    credentialIds: [toBytes(request.id || saved().id)],
     challenge: await crypto.subtle.digest("SHA-256", new TextEncoder().encode(request.text)),
     rpId: site,
     payeeName: item["Provider"] + ", task " + item["Task"],
@@ -89,14 +90,17 @@ async function approve(request, item) {
   await answer.complete("success");
   const signed = answer.details.response;
   finish("Подписано. Отправьте этот код Claude.", JSON.stringify({
-    client: toText(signed.clientDataJSON), device: toText(signed.authenticatorData), signature: toText(signed.signature)}));
+    ...(request.id ? {} : saved()), client: toText(signed.clientDataJSON), device: toText(signed.authenticatorData), signature: toText(signed.signature)}));
 }
 
 function open() {
   if (!location.hash) {
     $("title").textContent = "Создать ключ для подтверждения расходов";
     $("hint").textContent = "Телефон попросит отпечаток пальца или код экрана. Ключ нужен один раз, деньги не списываются.";
-    start("Создать ключ", register);
+    start("Создать ключ", async () => {
+      await register();
+      finish("Ключ создан. Отправьте этот код Claude: в нём только открытая часть ключа, секрета в нём нет.", localStorage.getItem("key"));
+    });
     return;
   }
   let request, item;
@@ -119,6 +123,12 @@ function open() {
   }
   $("title").textContent = "Подтвердить расход";
   $("details").hidden = false;
+  if (!request.id && !saved()) {
+    $("hint").textContent = "Шаг 1 из 2. На этом телефоне ещё нет ключа. Создайте его отпечатком пальца или кодом экрана.";
+    start("Создать ключ", async () => { await register(); ready(request, item); });
+  } else ready(request, item);
+}
+function ready(request, item) {
   $("hint").textContent = "Chrome ещё раз покажет сумму и получателя. Сверьте их: подписано будет именно то, что показал Chrome.";
   start("Подтвердить отпечатком", () => approve(request, item));
 }
