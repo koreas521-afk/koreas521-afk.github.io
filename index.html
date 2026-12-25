@@ -112,7 +112,8 @@ function open() {
       if (!item[name]) throw new Error(name);
       const row = document.createElement("div"), term = document.createElement("dt"), value = document.createElement("dd");
       term.textContent = label;
-      value.textContent = name === "Not more than" ? item[name].split(" = ")[0] : name === "Valid until" ? new Date(item[name]).toLocaleString("ru-RU") : item[name];
+      // The sum is left to Chrome's own window, so that the owner reads it there and not here.
+      value.textContent = name === "Not more than" ? "покажет Chrome" : name === "Valid until" ? new Date(item[name]).toLocaleString("ru-RU") : item[name];
       row.append(term, value);
       $("details").append(row);
     }
@@ -130,7 +131,7 @@ function open() {
   } else ready(request, item);
 }
 function ready(request, item) {
-  $("hint").textContent = "Chrome ещё раз покажет сумму и получателя. Сверьте их: подписано будет именно то, что показал Chrome.";
+  $("hint").textContent = "Откроется окно Chrome «Подтвердить личность». Сверьте в нём сумму и получателя с тем, что написал Claude, и только потом подтверждайте.";
   start("Подтвердить отпечатком", () => approve(request, item));
 }
 open();
