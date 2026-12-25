@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>AI Team: подтверждение</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; --accent: #1f6f54; }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  h1 { font-size: 1.4rem; line-height: 1.25; margin: 0 0 1rem; }
+  dl { margin: 0 0 1.25rem; border-top: 1px solid var(--line); }
+  dl div { display: grid; grid-template-columns: 8rem 1fr; gap: .75rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
+  dt { opacity: .75; } dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+  button { font: inherit; font-weight: 600; width: 100%; min-height: 3rem; border: 0; border-radius: .6rem; background: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; }
+  textarea { font: 13px/1.4 ui-monospace, monospace; width: 100%; box-sizing: border-box; height: 7rem; margin: 1rem 0 .75rem; padding: .6rem; border: 1px solid var(--line); border-radius: .6rem; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1 id="title"></h1>
+<dl id="details" hidden></dl>
+<p id="hint"></p>
+<button id="act"></button>
+<div id="result" hidden>
+  <textarea id="code" readonly aria-label="Код для отправки Claude"></textarea>
+  <button id="copy">Скопировать код</button>
+</div>
+<script>
+// This page is not trusted by the core: it only asks. Chrome shows the sum and signs what it has shown (see passkey.py).
+const $ = id => document.getElementById(id);
+const toText = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const toBytes = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+const ICON = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const NAMES = {"Team": "Команда", "Task": "Задача", "Provider": "Поставщик", "Model": "Модель", "Not more than": "Не больше", "Valid until": "Действует до"};
+const site = location.hostname;
+
+function finish(message, code) {
+  $("hint").textContent = message;
+  $("act").hidden = true;
+  $("result").hidden = false;
+  $("code").value = code;
+}
+$("copy").onclick = async () => {
+  $("code").select();
+  try { await navigator.clipboard.writeText($("code").value); $("copy").textContent = "Скопировано"; }
+  catch { $("hint").textContent = "Скопируйте выделенный код вручную."; }
+};
+function start(label, work) {
+  $("act").textContent = label;
+  $("act").onclick = async () => {
+    $("act").disabled = true;
+    try { await work(); }
+    catch (error) {
+      $("hint").textContent = error.name === "NotAllowedError" || error.name === "AbortError"
+        ? "Отменено, ничего не подписано." : "Не получилось, ничего не подписано. Ошибка: " + error.name + ": " + error.message;
+    }
+    $("act").disabled = false;
+  };
+}
+
+async function register() {
+  const made = await navigator.credentials.create({publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    rp: {id: site, name: "AI Team"},
+    user: {id: crypto.getRandomValues(new Uint8Array(16)), name: "AI Team, расходы", displayName: "AI Team, расходы"},
+    pubKeyCredParams: [{type: "public-key", alg: -7}],
+    authenticatorSelection: {userVerification: "required", residentKey: "required", authenticatorAttachment: "platform"},
+    extensions: {payment: {isPayment: true}},
+  }});
+  finish("Ключ создан. Отправьте этот код Claude: в нём только открытая часть ключа, секрета в нём нет.",
+    JSON.stringify({id: toText(made.rawId), key: toText(made.response.getPublicKey())}));
+}
+
+async function approve(request, item) {
+  const [value, currency] = item["Not more than"].split(" ");
+  const ask = new PaymentRequest([{supportedMethods: "secure-payment-confirmation", data: {
+    credentialIds: [toBytes(request.id)],
+    challenge: await crypto.subtle.digest("SHA-256", new TextEncoder().encode(request.text)),
+    rpId: site,
+    payeeName: item["Provider"] + ", task " + item["Task"],
+    payeeOrigin: location.origin,
+    instrument: {displayName: item["Model"] + ", team " + item["Team"] + ", until " + item["Valid until"], icon: ICON, iconMustBeShown: false},
+    timeout: 300000,
+  }}], {total: {label: "Not more than", amount: {currency, value}}});
+  const answer = await ask.show();
+  await answer.complete("success");
+  const signed = answer.details.response;
+  finish("Подписано. Отправьте этот код Claude.", JSON.stringify({
+    client: toText(signed.clientDataJSON), device: toText(signed.authenticatorData), signature: toText(signed.signature)}));
+}
+
+function open() {
+  if (!location.hash) {
+    $("title").textContent = "Создать ключ для подтверждения расходов";
+    $("hint").textContent = "Телефон попросит отпечаток пальца или код экрана. Ключ нужен один раз, деньги не списываются.";
+    start("Создать ключ", register);
+    return;
+  }
+  let request, item;
+  try {
+    request = JSON.parse(new TextDecoder().decode(toBytes(location.hash.slice(1))));
+    item = Object.fromEntries(request.text.split("\n").slice(1).map(line => [line.slice(0, line.indexOf(": ")), line.slice(line.indexOf(": ") + 2)]));
+    for (const [name, label] of Object.entries(NAMES)) {
+      if (!item[name]) throw new Error(name);
+      const row = document.createElement("div"), term = document.createElement("dt"), value = document.createElement("dd");
+      term.textContent = label;
+      value.textContent = name === "Not more than" ? item[name].split(" = ")[0] : name === "Valid until" ? new Date(item[name]).toLocaleString("ru-RU") : item[name];
+      row.append(term, value);
+      $("details").append(row);
+    }
+  } catch {
+    $("title").textContent = "Ссылка повреждена";
+    $("hint").textContent = "Попросите Claude прислать новую.";
+    $("act").hidden = true;
+    return;
+  }
+  $("title").textContent = "Подтвердить расход";
+  $("details").hidden = false;
+  $("hint").textContent = "Chrome ещё раз покажет сумму и получателя. Сверьте их: подписано будет именно то, что показал Chrome.";
+  start("Подтвердить отпечатком", () => approve(request, item));
+}
+open();
+</script>
+</body>
+</html>
