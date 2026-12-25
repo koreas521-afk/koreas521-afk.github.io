@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>AI Team: проверка окна</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; --accent: #1f6f54; }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  h1 { font-size: 1.4rem; line-height: 1.25; margin: 0 0 1rem; }
+  button { font: inherit; font-weight: 600; width: 100%; min-height: 3rem; border: 0; border-radius: .6rem; background: var(--accent); color: #fff; margin: 0 0 .6rem; }
+  button.option { background: none; color: inherit; border: 1px solid var(--line); }
+  button:disabled { opacity: .5; }
+  p { white-space: pre-line; }
+</style>
+</head>
+<body>
+<h1 id="title">Проверка окна Chrome</h1>
+<p id="hint">Деньги не списываются, ничего не разрешается.
+
+Эта страница нарочно не показывает сумму. После нажатия её должен показать сам Chrome. Посмотрите на сумму и получателя, потом подтвердите или отмените.</p>
+<div id="buttons"><button id="act">Начать</button></div>
+<script>
+// Finds out whether the owner sees the browser's own payment window: the page never shows the values before asking about them.
+// The challenge is random and the payee is TEST, so the answer can't approve anything and is not kept.
+const $ = id => document.getElementById(id);
+const toBytes = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+const ICON = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const mix = list => list.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+const amounts = mix(["3.17", "4.62", "5.38", "7.41", "8.93"]).slice(0, 3);
+const payees = mix(["TEST Almaz", "TEST Baikal", "TEST Kaskad", "TEST Orion"]).slice(0, 3);
+const models = mix(["model Amber", "model Coral", "model Indigo", "model Olive"]).slice(0, 3);
+const NONE = "Такого не видел";
+
+function choose(question, options) {
+  return new Promise(done => {
+    $("hint").textContent = question;
+    $("buttons").replaceChildren(...options.map(text => {
+      const button = document.createElement("button");
+      button.className = "option";
+      button.textContent = text;
+      button.onclick = () => done(text);
+      return button;
+    }));
+  });
+}
+$("act").onclick = async () => {
+  $("act").disabled = true;
+  const id = location.hash.slice(1) || JSON.parse(localStorage.getItem("key") || "{}").id;
+  let outcome, started = 0, ended = 0, left = "нет";
+  const onBlur = () => { left = "да"; };
+  try {
+    if (!id) throw new Error("нет ключа");
+    const ask = new PaymentRequest([{supportedMethods: "secure-payment-confirmation", data: {
+      credentialIds: [toBytes(id)], challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname,
+      payeeName: payees[0], payeeOrigin: location.origin,
+      instrument: {displayName: models[0], icon: ICON, iconMustBeShown: false}, timeout: 300000,
+    }}], {total: {label: "Not more than", amount: {currency: "USD", value: amounts[0]}}});
+    window.addEventListener("blur", onBlur);
+    started = performance.now();
+    const answer = await ask.show();
+    ended = performance.now();
+    await answer.complete("success");
+    outcome = "подписано";
+  } catch (error) {
+    ended = performance.now();
+    outcome = error.name + ": " + error.message;
+  }
+  window.removeEventListener("blur", onBlur);
+  const seen = [];
+  for (const [question, list] of [["Какую сумму показал Chrome?", amounts], ["Какого получателя показал Chrome?", payees], ["Какую модель показал Chrome?", models]])
+    seen.push([await choose(question, [...mix(list), NONE]), list[0]]);
+  const chrome = (navigator.userAgent.match(/Chrome\/\d+/) || ["?"])[0];
+  $("title").textContent = "Готово. Пришлите снимок этого экрана";
+  $("buttons").replaceChildren();
+  $("hint").textContent = ["Сумма", "Получатель", "Модель"].map((name, i) => name + ": " + (seen[i][0] === seen[i][1] ? "совпало" : "не совпало") + " (ответ: " + seen[i][0] + ", было: " + seen[i][1] + ")").join("\n")
+    + "\n\nИтог: " + outcome + "\nОкно было открыто: " + (started ? ((ended - started) / 1000).toFixed(1) + " с" : "не открывалось") + "\nСтраница теряла фокус: " + left + "\n" + chrome;
+};
+</script>
+</body>
+</html>
